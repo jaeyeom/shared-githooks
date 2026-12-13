@@ -13,7 +13,7 @@ execute hooks:
 
 ```bash
 # Execute a specific hook by namespace
-git hooks exec ns:jaeyeom-shared-githooks/pre-commit/checks/check.sh
+git hooks exec ns:jaeyeom-shared-githooks/pre-push/checks/check.sh
 
 # Disable the entire namespace
 # .githooks/.ignore.yaml
@@ -29,7 +29,7 @@ To disable specific hooks, add patterns to the consuming repository's
 ```yaml
 patterns:
   # Disable a specific hook
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
 
   # Disable by directory
   - "pre-commit/checks/**"
@@ -58,6 +58,7 @@ Some hooks can be controlled via Git config values:
 | `hooks.checkgitconfig` | `true`           | Set to `false` to disable the local Git config secret check                                |
 | `hooks.checkenvrc`     | `true`           | Set to `false` to disable the `.envrc` / `.envrc.secrets` policy check                     |
 | `hooks.gitleaks`       | `true`           | Set to `false` to disable the gitleaks secret scan of staged changes                       |
+| `hooks.semgrep`        | `true`           | Set to `false` to disable the standalone semgrep static analysis scan                      |
 
 ```bash
 # Allow non-ASCII filenames
@@ -80,6 +81,9 @@ git config hooks.checkenvrc false
 
 # Disable the gitleaks secret scan
 git config hooks.gitleaks false
+
+# Disable the standalone semgrep scan
+git config hooks.semgrep false
 ```
 
 ## Environment Variables Available to Hooks

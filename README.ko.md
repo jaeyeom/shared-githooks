@@ -42,28 +42,31 @@ urls:
 
 ## 작동 원리
 
-커밋 시 hooks가 다음 로직에 따라 병렬로 실행됩니다:
+빠른 스테이징 파일 및 경량 검사는 `git commit` 시 실행되고, 느린 저장소 전체 빌드·테스트·린터는 `git push` 시 실행되며 각 단계는 병렬로 수행됩니다:
 
 ```
-commit → pre-commit hooks (병렬) →
-  ├── check: 타겟이 있는 Makefile? → make -j check (모든 것을 처리)
-  ├── Makefile check 없는 Go 프로젝트? → golangci-lint
-  ├── Makefile check 없는 Python 프로젝트? → ruff check + format
+commit → pre-commit hooks (병렬, 빠름) →
   ├── 스테이징된 셸 스크립트? → shellcheck
-  ├── Makefile check 없는 Bazel 프로젝트? → 영향받는 테스트
   ├── 스테이징된 .org 파일? → org-lint
-  ├── Semgrep 설정 존재? → semgrep scan
   ├── gitleaks 설치됨? → 스테이징된 변경에서 시크릿 검사
   ├── 대용량 파일 스테이징? → 거부 (설정 가능한 제한)
   ├── 공백 오류? → git diff --check
   ├── 비ASCII 파일명? → 거부 (설정 가능)
   ├── 로컬 Git 설정에 자격 증명/토큰 포함? → 거부 (설정 가능)
+  ├── .envrc 파일 / .envrc.secrets 정책? → 시크릿 거부 (설정 가능)
   └── 워크플로의 오래된 GitHub Actions? → 거부 (설정 가능)
 
 commit-msg hooks (병렬) →
   ├── 제목 줄 >72자? → 거부
   ├── Co-Authored-By: 줄? → 거부
   └── AI 생성 마커? → 거부
+
+push → pre-push hooks (병렬, 저장소 전체) →
+  ├── check: 타겟이 있는 Makefile? → make -j check (모든 것을 처리)
+  ├── Makefile check 없는 Go 프로젝트? → golangci-lint
+  ├── Makefile/Bazel ruff 없는 Python 프로젝트? → ruff check + format
+  ├── Makefile check 없는 Bazel 프로젝트? → 영향받는 테스트
+  └── Makefile/Bazel semgrep 없는 Semgrep 설정? → semgrep scan
 ```
 
 핵심은 **위임 패턴** 입니다: Makefile에 린터를 실행하는 `check` 타겟이 있으면, 도구별 hooks(`lint-go.sh` 등)가 중복 작업을 피하기 위해 자동으로 건너뜁니다. Makefile이 `golangci-lint`를 언급하면 Go hook이 위임합니다. `bazel test`를 언급하면 Bazel hook이 위임합니다.
@@ -100,21 +103,26 @@ test:
 
 | Hook                        | 기능                                                                                                                                                                       | 스킵 조건                                                                                                                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `check.sh`                  | `make -j check` 실행 (가능한 경우)                                                                                                                                         | `check:` 타겟이 있는 Makefile 없음                                                                                                        |
 | `check-large-files.sh`      | 크기 임계값 초과 스테이징 파일 거부 (기본 1 MB)                                                                                                                            | 항상 실행; `git config hooks.maxfilesize <bytes>`로 제한 설정                                                                             |
 | `check-whitespace.sh`       | `git diff-index --check`로 trailing whitespace 및 혼합 줄 끝 검출                                                                                                          | 언어 포매터가 처리하는 파일 (*.go, *.py, *.proto, _.bzl, BUILD_), 또는 `.gitattributes`에서 `binary` / `-text` / `eol=crlf`로 표시된 파일 |
 | `check-i18n-sync.sh`        | 문서 파일 변경 시 모든 언어 변형이 함께 스테이징되어야 함                                                                                                                  | 옵트인: `git config hooks.i18nsync true`로 활성화                                                                                         |
 | `check-non-ascii.sh`        | 이식성을 위해 비ASCII 파일명 거부                                                                                                                                          | `git config hooks.allownonascii true`                                                                                                     |
-| `lint-go.sh`                | `golangci-lint run ./...` 실행                                                                                                                                             | `.golangci.yml` 없음, 도구 미설치, 또는 Makefile `check:` 타겟이 `golangci-lint` 언급                                                     |
-| `lint-python.sh`            | Python 프로젝트에서 `ruff check` 및 `ruff format --check` 실행                                                                                                             | ruff 설정 없음, 도구 미설치, Bazel이 `@multitool`로 ruff 관리, 또는 Makefile `check:` 타겟이 `ruff` 언급                                  |
 | `lint-shell.sh`             | 스테이징된 `.sh` 파일에 `shellcheck` 실행                                                                                                                                  | 스테이징된 `.sh` 파일 없음, 도구 미설치, 또는 Makefile `check:` 타겟이 `shellcheck` 언급                                                  |
 | `lint-org.sh`               | 스테이징된 `.org` 파일에 `org-lint` 실행                                                                                                                                   | 스테이징된 `.org` 파일 없음, 도구 미설치                                                                                                  |
-| `lint-semgrep.sh`           | 정적 분석을 위한 `semgrep scan` 실행                                                                                                                                       | `.semgrep.yml`, `.semgrep.yaml`, `.semgrep/` 디렉토리 없음; 도구 미설치; 또는 Makefile `check:` 타겟이 `semgrep` 언급                     |
 | `lint-gitleaks.sh`          | `gitleaks git --pre-commit --staged`로 스테이징된 변경에서 시크릿 검사; 저장소의 `.gitleaks.toml`과 `.gitleaksignore` 적용                                                 | 도구 미설치, 또는 `git config hooks.gitleaks false`                                                                                       |
-| `test-bazel.sh`             | `bazel-affected-tests`로 영향받는 Bazel 테스트 실행, 포맷 테스트 자동 수정                                                                                                 | `BUILD`/`BUILD.bazel` 파일 없음, `bazel` 미설치, 또는 Makefile `check:` 타겟이 `bazel test` 언급                                          |
 | `check-workflow-actions.sh` | 스테이징된 `.github/workflows/*.yml`에서 알려진 액션의 메이저 버전이 최소치 미만이거나(`actions/checkout@v3` 등) `golangci-lint-action`이 golangci-lint v1을 고정하면 거부 | 스테이징된 워크플로 파일 없음, 또는 `git config hooks.checkactions false`                                                                 |
 | `check-git-config.sh`       | 값을 출력하지 않고 로컬(및 worktree) Git 설정에서 URL 내 자격 증명, 인증 헤더, 시크릿/토큰 패턴을 검사                                                                     | `git config hooks.checkgitconfig false`                                                                                                   |
 | `check-envrc.sh`            | `.envrc`, `.envrc.local`, `.envrc.user`에 리터럴 시크릿이 없고(`$(...)` 참조는 허용) `.envrc.secrets`가 gitignore되며 스테이징되지 않도록 검사                             | `git config hooks.checkenvrc false`                                                                                                       |
+
+### Pre-push Hooks (모두 병렬 실행)
+
+| Hook              | 기능                                                                       | 스킵 조건                                                                                                                                                                     |
+| ----------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check.sh`        | `make -j check` 실행 (가능한 경우)                                         | `check:` 타겟이 있는 Makefile 없음                                                                                                                                            |
+| `lint-go.sh`      | `golangci-lint run ./...` 실행                                             | `.golangci.yml` 없음, 도구 미설치, 또는 Makefile `check:` 타겟이 `golangci-lint` 언급                                                                                         |
+| `lint-python.sh`  | Python 프로젝트에서 `ruff check` 및 `ruff format --check` 실행             | ruff 설정 없음, 도구 미설치, Bazel이 `@multitool`로 ruff 관리, 또는 Makefile `check:` 타겟이 `ruff` 언급                                                                      |
+| `lint-semgrep.sh` | 정적 분석을 위한 `semgrep scan` 실행                                       | `.semgrep.yml`, `.semgrep.yaml`, `.semgrep/` 디렉토리 없음; 도구 미설치; `git config hooks.semgrep false`; Bazel이 semgrep 관리; 또는 Makefile `check:` 타겟이 `semgrep` 언급 |
+| `test-bazel.sh`   | `bazel-affected-tests`로 영향받는 Bazel 테스트 실행, 포맷 테스트 자동 수정 | `BUILD`/`BUILD.bazel` 파일 없음, `bazel` 미설치, 또는 Makefile `check:` 타겟이 `bazel test` 언급                                                                              |
 
 ### Commit-msg Hooks (모두 병렬 실행)
 
@@ -181,6 +189,7 @@ link    .bazelrc.user
 | `git config hooks.checkgitconfig false`        | 로컬 Git 설정 시크릿 검사 비활성화 (기본 활성화)                  |
 | `git config hooks.checkenvrc false`            | `.envrc` / `.envrc.secrets` 정책 검사 비활성화 (기본 활성화)      |
 | `git config hooks.gitleaks false`              | gitleaks 시크릿 검사 비활성화 (기본 활성화)                       |
+| `git config hooks.semgrep false`               | 단독 semgrep 정적 분석 검사 비활성화 (기본 활성화)                |
 | `git config hooks.worktreeseedmaxsize <bytes>` | worktree 시딩의 파일당 크기 상한 설정 (기본: 1048576 = 1 MB)      |
 | Makefile `check:` 타겟                         | 존재 시 도구별 hooks를 대체                                       |
 | Makefile의 `.NOTPARALLEL`                      | 병렬 `make -j` 실행 비활성화                                      |
@@ -191,7 +200,7 @@ Githooks ignore 패턴으로 특정 hooks 비활성화:
 
 ```bash
 # 특정 hook 비활성화
-git hooks ignore add --pattern "ns:jaeyeom-shared-githooks/pre-commit/checks/test-bazel.sh"
+git hooks ignore add --pattern "ns:jaeyeom-shared-githooks/pre-push/checks/test-bazel.sh"
 
 # 모든 Bazel 테스트 비활성화
 git hooks ignore add --pattern "**/test-bazel.sh"
@@ -201,7 +210,7 @@ git hooks ignore add --pattern "**/test-bazel.sh"
 
 ```yaml
 patterns:
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
 ```
 
 ## 문서

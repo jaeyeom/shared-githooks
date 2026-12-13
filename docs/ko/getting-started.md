@@ -88,7 +88,7 @@ git hooks shared update
 ```yaml
 patterns:
   # 특정 hook 비활성화
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
   # 네임스페이스 전체 비활성화
   - "ns:jaeyeom-shared-githooks/**"
 ```

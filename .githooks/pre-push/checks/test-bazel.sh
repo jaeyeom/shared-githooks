@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit: run affected Bazel tests.
+# Pre-push: run affected Bazel tests.
 # Skips if no BUILD/BUILD.bazel file or bazel is not installed.
 # Skips if the Makefile check target already runs bazel test.
 # Falls back to `bazel test //...:all` if bazel-affected-tests is not installed.
@@ -27,7 +27,7 @@ if command -v bazel-affected-tests &>/dev/null; then
   AFFECTED_TESTS=$(bazel-affected-tests 2>/dev/null) || {
     echo "Warning: bazel-affected-tests failed, falling back to full test" >&2
     if ! bazel test --test_summary=terse //...:all; then
-      echo >&2 "Bazel tests failed. Commit aborted."
+      echo >&2 "Bazel tests failed. Push aborted."
       exit 1
     fi
     exit 0
@@ -50,7 +50,7 @@ if command -v bazel-affected-tests &>/dev/null; then
     if ! echo "$FORMAT_TESTS" | xargs bazel test --test_summary=terse; then
       echo "Format tests failed. Running auto-formatter..."
       bazel run //:format 2>/dev/null || true
-      echo >&2 "Commit failed: code was not formatted properly and has been reformatted. Please review and commit again."
+      echo >&2 "Push failed: code was not formatted properly and has been reformatted. Please review, commit, and push again."
       exit 1
     fi
   fi
@@ -59,7 +59,7 @@ if command -v bazel-affected-tests &>/dev/null; then
     if [ "$(uname -s)" = "Darwin" ]; then
       echo "Skipping affected tests on Darwin."
     elif ! echo "$OTHER_TESTS" | xargs bazel test --test_summary=terse; then
-      echo >&2 "Bazel tests failed. Commit aborted."
+      echo >&2 "Bazel tests failed. Push aborted."
       exit 1
     fi
   fi
@@ -69,7 +69,7 @@ else
   echo "Warning: bazel-affected-tests not found, running all tests..." >&2
   echo "  Install it for faster incremental testing: https://github.com/jaeyeom/bazel-affected-tests" >&2
   if ! bazel test --test_summary=terse //...:all; then
-    echo >&2 "Bazel tests failed. Commit aborted."
+    echo >&2 "Bazel tests failed. Push aborted."
     exit 1
   fi
   echo "All tests passed."

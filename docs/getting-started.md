@@ -88,7 +88,7 @@ To disable specific hooks, add patterns to your project's
 ```yaml
 patterns:
   # Disable a specific hook
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
   # Disable the entire namespace
   - "ns:jaeyeom-shared-githooks/**"
 ```

@@ -90,7 +90,7 @@ git hooks shared update
 ```yaml
 patterns:
   # 特定のhookを無効化
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
   # ネームスペース全体を無効化
   - "ns:jaeyeom-shared-githooks/**"
 ```

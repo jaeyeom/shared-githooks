@@ -42,28 +42,31 @@ urls:
 
 ## How It Works
 
-When you commit, hooks run in parallel following this logic:
+Fast staged-file and lightweight guards run on `git commit`, while slower whole-repo builds, tests, and linters run on `git push` — each stage running in parallel:
 
 ```
-commit → pre-commit hooks (parallel) →
-  ├── Makefile with check: target? → make -j check (covers everything)
-  ├── Go project without Makefile check? → golangci-lint
-  ├── Python project without Makefile check? → ruff check + format
+commit → pre-commit hooks (parallel, fast) →
   ├── Shell scripts staged? → shellcheck
-  ├── Bazel project without Makefile check? → affected tests
   ├── .org files staged? → org-lint
-  ├── Semgrep config present? → semgrep scan
   ├── gitleaks installed? → scan staged changes for secrets
   ├── Large files staged? → reject (configurable limit)
   ├── Whitespace errors? → git diff --check
   ├── Non-ASCII filenames? → reject (configurable)
   ├── Local Git config has credentials/tokens? → reject (configurable)
+  ├── .envrc files / .envrc.secrets policy? → reject secrets (configurable)
   └── Outdated GitHub Actions in workflows? → reject (configurable)
 
 commit-msg hooks (parallel) →
   ├── Subject line >72 chars? → reject
   ├── Co-Authored-By: line? → reject
   └── AI-generated marker? → reject
+
+push → pre-push hooks (parallel, whole-repo) →
+  ├── Makefile with check: target? → make -j check (covers everything)
+  ├── Go project without Makefile check? → golangci-lint
+  ├── Python project without Makefile/Bazel ruff? → ruff check + format
+  ├── Bazel project without Makefile check? → affected tests
+  └── Semgrep config without Makefile/Bazel semgrep? → semgrep scan
 ```
 
 The **deference pattern** is key: if your Makefile has a `check` target that runs linters, the tool-specific hooks (like `lint-go.sh`) skip automatically to avoid duplicate work. If your Makefile mentions `golangci-lint`, the Go hook defers. If it mentions `bazel test`, the Bazel hook defers.
@@ -100,21 +103,26 @@ See the [makefile-workflow](https://github.com/jaeyeom/claude-toolbox) conventio
 
 | Hook                        | What It Does                                                                                                                                                                   | Skip Conditions                                                                                                                         |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `check.sh`                  | Runs `make -j check` if available                                                                                                                                              | No Makefile with `check:` target                                                                                                        |
 | `check-large-files.sh`      | Rejects staged files exceeding a size threshold (default 1 MB)                                                                                                                 | Never (always runs); configure limit with `git config hooks.maxfilesize <bytes>`                                                        |
 | `check-whitespace.sh`       | Detects trailing whitespace and mixed line endings via `git diff-index --check`                                                                                                | Files handled by language formatters (*.go, *.py, *.proto, _.bzl, BUILD_) or marked `binary` / `-text` / `eol=crlf` in `.gitattributes` |
 | `check-i18n-sync.sh`        | Requires all language variants of a doc file to be staged together                                                                                                             | Opt-in: enable with `git config hooks.i18nsync true`                                                                                    |
 | `check-non-ascii.sh`        | Rejects non-ASCII filenames for portability                                                                                                                                    | `git config hooks.allownonascii true`                                                                                                   |
-| `lint-go.sh`                | Runs `golangci-lint run ./...`                                                                                                                                                 | No `.golangci.yml`, tool not installed, or Makefile `check:` target mentions `golangci-lint`                                            |
-| `lint-python.sh`            | Runs `ruff check` and `ruff format --check` on Python projects                                                                                                                 | No ruff config, tool not installed, Bazel manages ruff via `@multitool`, or Makefile `check:` target mentions `ruff`                    |
 | `lint-shell.sh`             | Runs `shellcheck` on staged `.sh` files                                                                                                                                        | No staged `.sh` files, tool not installed, or Makefile `check:` target mentions `shellcheck`                                            |
 | `lint-org.sh`               | Runs `org-lint` on staged `.org` files                                                                                                                                         | No staged `.org` files, tool not installed                                                                                              |
-| `lint-semgrep.sh`           | Runs `semgrep scan` for static analysis                                                                                                                                        | No `.semgrep.yml`, `.semgrep.yaml`, or `.semgrep/` directory; tool not installed; or Makefile `check:` target mentions `semgrep`        |
 | `lint-gitleaks.sh`          | Scans staged changes for secrets with `gitleaks git --pre-commit --staged`; honors the repo's `.gitleaks.toml` and `.gitleaksignore`                                           | Tool not installed, or `git config hooks.gitleaks false`                                                                                |
-| `test-bazel.sh`             | Runs affected Bazel tests via `bazel-affected-tests`, auto-fixes format tests                                                                                                  | No `BUILD`/`BUILD.bazel` file, `bazel` not installed, or Makefile `check:` target mentions `bazel test`                                 |
 | `check-workflow-actions.sh` | Rejects staged `.github/workflows/*.yml` that pin known actions below a minimum major version (e.g. `actions/checkout@v3`), or pin golangci-lint v1 via `golangci-lint-action` | No staged workflow files, or `git config hooks.checkactions false`                                                                      |
 | `check-git-config.sh`       | Scans local (and worktree) Git config for embedded URL credentials, authorization headers, and secret/token patterns without printing values                                   | `git config hooks.checkgitconfig false`                                                                                                 |
 | `check-envrc.sh`            | Ensures `.envrc`, `.envrc.local`, and `.envrc.user` contain no literal secrets (allowing `$(...)` lookups) and `.envrc.secrets` is gitignored and never staged                 | `git config hooks.checkenvrc false`                                                                                                     |
+
+### Pre-push Hooks (all run in parallel)
+
+| Hook              | What It Does                                                                  | Skip Conditions                                                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check.sh`        | Runs `make -j check` if available                                             | No Makefile with `check:` target                                                                                                                                                   |
+| `lint-go.sh`      | Runs `golangci-lint run ./...`                                                | No `.golangci.yml`, tool not installed, or Makefile `check:` target mentions `golangci-lint`                                                                                       |
+| `lint-python.sh`  | Runs `ruff check` and `ruff format --check` on Python projects                | No ruff config, tool not installed, Bazel manages ruff via `@multitool`, or Makefile `check:` target mentions `ruff`                                                               |
+| `lint-semgrep.sh` | Runs `semgrep scan` for static analysis                                       | No `.semgrep.yml`, `.semgrep.yaml`, or `.semgrep/` directory; tool not installed; `git config hooks.semgrep false`; Bazel manages semgrep; or Makefile `check:` mentions `semgrep` |
+| `test-bazel.sh`   | Runs affected Bazel tests via `bazel-affected-tests`, auto-fixes format tests | No `BUILD`/`BUILD.bazel` file, `bazel` not installed, or Makefile `check:` target mentions `bazel test`                                                                            |
 
 ### Commit-msg Hooks (all run in parallel)
 
@@ -181,6 +189,7 @@ link    .bazelrc.user
 | `git config hooks.checkgitconfig false`        | Disable the local Git config secret check (enabled by default)                   |
 | `git config hooks.checkenvrc false`            | Disable the `.envrc` / `.envrc.secrets` policy check (enabled by default)        |
 | `git config hooks.gitleaks false`              | Disable the gitleaks secret scan (enabled by default)                            |
+| `git config hooks.semgrep false`               | Disable the standalone semgrep static analysis scan (enabled by default)         |
 | `git config hooks.worktreeseedmaxsize <bytes>` | Set the per-file size cap for worktree seeding (default: 1048576 = 1 MB)         |
 | Makefile `check:` target                       | Overrides tool-specific hooks when present                                       |
 | `.NOTPARALLEL` in Makefile                     | Disables parallel `make -j` execution                                            |
@@ -191,7 +200,7 @@ Disable specific hooks via Githooks ignore patterns:
 
 ```bash
 # Disable a specific hook
-git hooks ignore add --pattern "ns:jaeyeom-shared-githooks/pre-commit/checks/test-bazel.sh"
+git hooks ignore add --pattern "ns:jaeyeom-shared-githooks/pre-push/checks/test-bazel.sh"
 
 # Disable all Bazel tests
 git hooks ignore add --pattern "**/test-bazel.sh"
@@ -201,7 +210,7 @@ Or add patterns to `.githooks/.ignore.yaml`:
 
 ```yaml
 patterns:
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
 ```
 
 ## Documentation

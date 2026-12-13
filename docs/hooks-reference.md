@@ -5,10 +5,12 @@ conditions, and configuration options in shared-githooks.
 
 ## Overview
 
-| Hook Type  | Scripts | Execution                      |
-| ---------- | ------- | ------------------------------ |
-| pre-commit | 12      | Parallel (`checks/` directory) |
-| commit-msg | 3       | Parallel (`checks/` directory) |
+| Hook Type     | Scripts | Execution                      |
+| ------------- | ------- | ------------------------------ |
+| pre-commit    | 10      | Parallel (`checks/` directory) |
+| pre-push      | 5       | Parallel (`checks/` directory) |
+| commit-msg    | 3       | Parallel (`checks/` directory) |
+| post-checkout | 1       | Sequential (top-level)         |
 
 All hook scripts start with `set -euo pipefail` and silently skip when
 dependencies are missing.
@@ -17,26 +19,8 @@ dependencies are missing.
 
 ## Pre-commit Hooks
 
-Hooks that verify code quality before a commit. Located in
+Fast staged-file and lightweight checks that run before a commit. Located in
 `.githooks/pre-commit/checks/` and executed **in parallel**.
-
-### check.sh — Makefile-based Checks
-
-Runs `make -j check` if the project's Makefile has a `check` target.
-
-**Activation conditions:**
-
-- `Makefile` exists in the project root
-- `check:` target is defined in the Makefile
-
-**Skip conditions:**
-
-- No `Makefile` present
-- No `check:` target defined
-
-**Command:** `make -j check` (parallel build)
-
----
 
 ### check-large-files.sh — Large File Detection
 
@@ -137,44 +121,6 @@ git config hooks.allownonascii true
 
 ---
 
-### lint-go.sh — Go Lint
-
-Runs `golangci-lint` on Go projects.
-
-**Activation conditions:**
-
-- `.golangci.yml` exists in the project root
-- `golangci-lint` is installed
-
-**Skip conditions:**
-
-- No `.golangci.yml` present
-- `golangci-lint` is not installed (prints warning)
-- Makefile `check` target already runs `golangci-lint` (deduplication)
-
-**Note:** Unsets the `GOPACKAGESDRIVER` environment variable to ensure a clean
-execution environment.
-
----
-
-### lint-python.sh — Python Lint
-
-Runs `ruff check` and `ruff format --check` on Python projects.
-
-**Activation conditions:**
-
-- `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]` section in `pyproject.toml` exists
-- `ruff` is installed
-
-**Skip conditions:**
-
-- No ruff configuration file present
-- `ruff` is not installed (prints warning)
-- Makefile `check` target already runs `ruff` (deduplication)
-- Bazel project manages ruff via `@multitool//tools/ruff`
-
----
-
 ### lint-shell.sh — Shell Script Lint
 
 Runs `shellcheck` on staged `.sh` files.
@@ -208,23 +154,6 @@ Runs `org-lint` on staged `.org` files.
 
 ---
 
-### lint-semgrep.sh — Semgrep Static Analysis
-
-Runs `semgrep scan` on projects with Semgrep configuration.
-
-**Activation conditions:**
-
-- `.semgrep.yml`, `.semgrep.yaml`, or `.semgrep/` directory exists
-- `semgrep` is installed
-
-**Skip conditions:**
-
-- No Semgrep configuration file/directory present
-- `semgrep` is not installed (prints warning)
-- Makefile `check` target already runs `semgrep` (deduplication)
-
----
-
 ### lint-gitleaks.sh — Secret Scanning
 
 Scans the staged changes for secrets (API keys, tokens, private keys) with
@@ -254,38 +183,6 @@ the Makefile mentions gitleaks.
 **False positives:** add the finding's fingerprint
 (`<commit>:<path>:<rule>:<line>`, or `<path>:<rule>:<line>` for staged
 changes) to `.gitleaksignore`. Never ignore a real credential; rotate it.
-
----
-
-### test-bazel.sh — Bazel Tests
-
-Runs tests affected by changes in Bazel projects.
-
-**Activation conditions:**
-
-- `BUILD` or `BUILD.bazel` exists in the project root
-- `bazel` is installed
-
-**Skip conditions:**
-
-- No `BUILD`/`BUILD.bazel` present
-- `bazel` is not installed (prints warning)
-- Makefile `check` target already runs `bazel test` (deduplication)
-
-**Smart test selection:**
-
-- If `bazel-affected-tests` binary is available, only affected tests are run
-- Otherwise, falls back to `bazel test //...:all`
-
-**Format test special handling:**
-
-- When `//tools/format:` tests fail, automatically runs
-  `bazel run //:format` to reformat code, then aborts the commit
-- Developers can review the reformatted code and commit again
-
-**Platform limitation:**
-
-- On macOS (Darwin), non-format tests are skipped
 
 ---
 
@@ -404,6 +301,124 @@ git config hooks.checkenvrc false
 
 **Safe output:** Secret values are never printed—only the file path, line
 number, and reason or variable name.
+
+---
+
+## Pre-push Hooks
+
+Slower whole-repo build, test, and lint gates that run before pushing. Located
+in `.githooks/pre-push/checks/` and executed **in parallel**.
+
+### check.sh — Makefile-based Checks
+
+Runs `make -j check` if the project's Makefile has a `check` target.
+
+**Activation conditions:**
+
+- `Makefile` exists in the project root
+- `check:` target is defined in the Makefile
+
+**Skip conditions:**
+
+- No `Makefile` present
+- No `check:` target defined
+
+**Command:** `make -j check` (parallel build)
+
+---
+
+### lint-go.sh — Go Lint
+
+Runs `golangci-lint` on Go projects.
+
+**Activation conditions:**
+
+- `.golangci.yml` exists in the project root
+- `golangci-lint` is installed
+
+**Skip conditions:**
+
+- No `.golangci.yml` present
+- `golangci-lint` is not installed (prints warning)
+- Makefile `check` target already runs `golangci-lint` (deduplication)
+
+**Note:** Unsets the `GOPACKAGESDRIVER` environment variable to ensure a clean
+execution environment.
+
+---
+
+### lint-python.sh — Python Lint
+
+Runs `ruff check` and `ruff format --check` on Python projects.
+
+**Activation conditions:**
+
+- `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]` section in `pyproject.toml` exists
+- `ruff` is installed
+
+**Skip conditions:**
+
+- No ruff configuration file present
+- `ruff` is not installed (prints warning)
+- Makefile `check` target already runs `ruff` (deduplication)
+- Bazel project manages ruff via `@multitool//tools/ruff`
+
+---
+
+### lint-semgrep.sh — Semgrep Static Analysis
+
+Runs `semgrep scan` on projects with Semgrep configuration.
+
+**Enabled by default.** Disable with:
+
+```bash
+git config hooks.semgrep false
+```
+
+**Activation conditions:**
+
+- `.semgrep.yml`, `.semgrep.yaml`, or `.semgrep/` directory exists
+- `semgrep` is installed
+
+**Skip conditions:**
+
+- `hooks.semgrep` is set to `false`
+- No Semgrep configuration file/directory present
+- `semgrep` is not installed (prints warning)
+- Makefile `check` target already runs `semgrep` (deduplication)
+- Bazel project already manages semgrep in `BUILD`/`BUILD.bazel`/`*.bzl`/`MODULE.bazel`/`WORKSPACE` (e.g., `semgrep_test`, `@multitool//tools/semgrep`, or referencing `.semgrep.yml`)
+
+---
+
+### test-bazel.sh — Bazel Tests
+
+Runs tests affected by changes in Bazel projects.
+
+**Activation conditions:**
+
+- `BUILD` or `BUILD.bazel` exists in the project root
+- `bazel` is installed
+
+**Skip conditions:**
+
+- No `BUILD`/`BUILD.bazel` present
+- `bazel` is not installed (prints warning)
+- Makefile `check` target already runs `bazel test` (deduplication)
+
+**Smart test selection:**
+
+- If `bazel-affected-tests` binary is available, only affected tests are run
+- Otherwise, falls back to `bazel test //...:all`
+
+**Format test special handling:**
+
+- When `//tools/format:` tests fail, automatically runs
+  `bazel run //:format` to reformat code, then aborts the push
+- Developers can review the reformatted code, commit, and push again
+
+**Platform limitation:**
+
+- On macOS (Darwin), non-format tests are skipped
 
 ---
 

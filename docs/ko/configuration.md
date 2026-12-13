@@ -12,7 +12,7 @@
 
 ```bash
 # 네임스페이스의 특정 hook 실행
-git hooks exec ns:jaeyeom-shared-githooks/pre-commit/checks/check.sh
+git hooks exec ns:jaeyeom-shared-githooks/pre-push/checks/check.sh
 
 # 네임스페이스 전체 비활성화
 # .githooks/.ignore.yaml
@@ -28,7 +28,7 @@ patterns:
 ```yaml
 patterns:
   # 특정 hook 비활성화
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
 
   # 디렉토리 단위 비활성화
   - "pre-commit/checks/**"
@@ -57,6 +57,7 @@ patterns:
 | `hooks.checkgitconfig` | `true`           | `false`로 설정하면 로컬 Git 설정 시크릿 검사를 비활성화                              |
 | `hooks.checkenvrc`     | `true`           | `false`로 설정하면 `.envrc` / `.envrc.secrets` 정책 검사를 비활성화                  |
 | `hooks.gitleaks`       | `true`           | `false`로 설정하면 스테이징된 변경에 대한 gitleaks 시크릿 검사를 비활성화            |
+| `hooks.semgrep`        | `true`           | `false`로 설정하면 단독 semgrep 정적 분석 검사를 비활성화                            |
 
 ```bash
 # 비ASCII 파일명 허용
@@ -79,6 +80,9 @@ git config hooks.checkenvrc false
 
 # gitleaks 시크릿 검사 비활성화
 git config hooks.gitleaks false
+
+# 단독 semgrep 검사 비활성화
+git config hooks.semgrep false
 ```
 
 ## hook에서 사용 가능한 환경변수

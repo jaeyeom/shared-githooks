@@ -12,7 +12,7 @@
 
 ```bash
 # ネームスペースの特定のhookを実行
-git hooks exec ns:jaeyeom-shared-githooks/pre-commit/checks/check.sh
+git hooks exec ns:jaeyeom-shared-githooks/pre-push/checks/check.sh
 
 # ネームスペース全体を無効化
 # .githooks/.ignore.yaml
@@ -28,7 +28,7 @@ patterns:
 ```yaml
 patterns:
   # 特定のhookを無効化
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
 
   # ディレクトリ単位の無効化
   - "pre-commit/checks/**"
@@ -57,6 +57,7 @@ patterns:
 | `hooks.checkgitconfig` | `true`           | `false`に設定するとローカルGit設定のシークレット検査を無効化                        |
 | `hooks.checkenvrc`     | `true`           | `false`に設定すると`.envrc` / `.envrc.secrets`ポリシー検査を無効化                  |
 | `hooks.gitleaks`       | `true`           | `false`に設定するとステージされた変更のgitleaksシークレット検査を無効化             |
+| `hooks.semgrep`        | `true`           | `false`に設定するとスタンドアロンsemgrep静的解析スキャンを無効化                    |
 
 ```bash
 # 非ASCIIファイル名を許可
@@ -79,6 +80,9 @@ git config hooks.checkenvrc false
 
 # gitleaksシークレット検査を無効化
 git config hooks.gitleaks false
+
+# スタンドアロンsemgrepスキャンを無効化
+git config hooks.semgrep false
 ```
 
 ## hookで使用可能な環境変数

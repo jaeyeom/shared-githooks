@@ -5,10 +5,12 @@
 
 ## 개요
 
-| Hook 타입  | 스크립트 수 | 실행 방식                 |
-| ---------- | ----------- | ------------------------- |
-| pre-commit | 12          | 병렬 (`checks/` 디렉토리) |
-| commit-msg | 3           | 병렬 (`checks/` 디렉토리) |
+| Hook 타입     | 스크립트 수 | 실행 방식                 |
+| ------------- | ----------- | ------------------------- |
+| pre-commit    | 10          | 병렬 (`checks/` 디렉토리) |
+| pre-push      | 5           | 병렬 (`checks/` 디렉토리) |
+| commit-msg    | 3           | 병렬 (`checks/` 디렉토리) |
+| post-checkout | 1           | 순차 (최상위)             |
 
 모든 hook 스크립트는 `set -euo pipefail`로 시작하며, 의존 도구가 없을 경우
 조용히 건너뜁니다.
@@ -17,26 +19,8 @@
 
 ## Pre-commit Hooks
 
-커밋 전에 코드 품질을 검증하는 hook들입니다. `.githooks/pre-commit/checks/`
-디렉토리에 위치하여 **병렬로** 실행됩니다.
-
-### check.sh — Makefile 기반 검사
-
-프로젝트의 Makefile에 `check` 타겟이 있으면 `make -j check`을 실행합니다.
-
-**동작 조건:**
-
-- 프로젝트 루트에 `Makefile`이 존재
-- Makefile에 `check:` 타겟이 정의되어 있음
-
-**건너뛰는 조건:**
-
-- `Makefile`이 없음
-- `check:` 타겟이 없음
-
-**실행 명령:** `make -j check` (병렬 빌드)
-
----
+커밋 전에 실행되는 빠른 스테이징 파일 및 경량 검사 hook들입니다.
+`.githooks/pre-commit/checks/` 디렉토리에 위치하여 **병렬로** 실행됩니다.
 
 ### check-large-files.sh — 대용량 파일 검사
 
@@ -137,44 +121,6 @@ git config hooks.allownonascii true
 
 ---
 
-### lint-go.sh — Go 린트
-
-Go 프로젝트에서 `golangci-lint`를 실행합니다.
-
-**동작 조건:**
-
-- 프로젝트 루트에 `.golangci.yml`이 존재
-- `golangci-lint` 명령이 설치되어 있음
-
-**건너뛰는 조건:**
-
-- `.golangci.yml`이 없음
-- `golangci-lint`가 설치되지 않음 (경고 메시지 출력)
-- Makefile의 `check` 타겟에서 이미 `golangci-lint`를 실행하는 경우 (중복 방지)
-
-**참고:** `GOPACKAGESDRIVER` 환경변수를 해제하여 깨끗한 실행 환경을
-보장합니다.
-
----
-
-### lint-python.sh — Python 린트
-
-Python 프로젝트에서 `ruff check`과 `ruff format --check`을 실행합니다.
-
-**동작 조건:**
-
-- `ruff.toml`, `.ruff.toml`, 또는 `pyproject.toml`에 `[tool.ruff]` 섹션이 존재
-- `ruff` 명령이 설치되어 있음
-
-**건너뛰는 조건:**
-
-- ruff 설정 파일이 없음
-- `ruff`가 설치되지 않음 (경고 메시지 출력)
-- Makefile의 `check` 타겟에서 이미 `ruff`를 실행하는 경우 (중복 방지)
-- Bazel 프로젝트에서 `@multitool//tools/ruff`로 ruff를 관리하는 경우
-
----
-
 ### lint-shell.sh — 셸 스크립트 린트
 
 스테이징된 `.sh` 파일에 대해 `shellcheck`를 실행합니다.
@@ -208,23 +154,6 @@ Python 프로젝트에서 `ruff check`과 `ruff format --check`을 실행합니�
 
 ---
 
-### lint-semgrep.sh — Semgrep 정적 분석
-
-Semgrep 설정이 있는 프로젝트에서 `semgrep scan`을 실행합니다.
-
-**동작 조건:**
-
-- `.semgrep.yml`, `.semgrep.yaml`, 또는 `.semgrep/` 디렉토리가 존재
-- `semgrep` 명령이 설치되어 있음
-
-**건너뛰는 조건:**
-
-- Semgrep 설정 파일/디렉토리가 없음
-- `semgrep`가 설치되지 않음 (경고 메시지 출력)
-- Makefile의 `check` 타겟에서 이미 `semgrep`를 실행하는 경우 (중복 방지)
-
----
-
 ### lint-gitleaks.sh — 시크릿 검사
 
 `gitleaks git --pre-commit --staged --redact`로 스테이징된 변경에서 시크릿(API 키,
@@ -254,38 +183,6 @@ git config hooks.gitleaks false
 **오탐:** 해당 결과의 fingerprint(`<commit>:<path>:<rule>:<line>`, 스테이징된
 변경은 `<path>:<rule>:<line>`)를 `.gitleaksignore`에 추가합니다. 실제 자격 증명은
 무시하지 말고 교체하세요.
-
----
-
-### test-bazel.sh — Bazel 테스트
-
-Bazel 프로젝트에서 변경에 영향받는 테스트를 실행합니다.
-
-**동작 조건:**
-
-- 프로젝트 루트에 `BUILD` 또는 `BUILD.bazel`이 존재
-- `bazel` 명령이 설치되어 있음
-
-**건너뛰는 조건:**
-
-- `BUILD`/`BUILD.bazel`이 없음
-- `bazel`이 설치되지 않음 (경고 메시지 출력)
-- Makefile의 `check` 타겟에서 이미 `bazel test`를 실행하는 경우 (중복 방지)
-
-**스마트 테스트 선택:**
-
-- `bazel-affected-tests` 바이너리가 있으면 변경에 영향받는 테스트만 선택적 실행
-- 없으면 `bazel test //...:all`로 전체 테스트 실행
-
-**포맷 테스트 특별 처리:**
-
-- `//tools/format:` 테스트가 실패하면 자동으로 `bazel run //:format`을
-  실행하여 코드를 포맷팅한 뒤 커밋을 중단
-- 개발자가 포맷팅된 코드를 확인 후 다시 커밋 가능
-
-**플랫폼 제한:**
-
-- macOS(Darwin)에서는 포맷 테스트 외의 테스트를 건너뜀
 
 ---
 
@@ -402,6 +299,124 @@ git config hooks.checkenvrc false
 
 **안전한 출력:** 시크릿 값은 절대 출력되지 않으며 파일 경로, 줄 번호, 사유
 또는 변수명만 출력됩니다.
+
+---
+
+## Pre-push Hooks
+
+푸시 전에 실행되는 저장소 전체 빌드·테스트·린트 hook들입니다.
+`.githooks/pre-push/checks/` 디렉토리에 위치하여 **병렬로** 실행됩니다.
+
+### check.sh — Makefile 기반 검사
+
+프로젝트의 Makefile에 `check` 타겟이 있으면 `make -j check`을 실행합니다.
+
+**동작 조건:**
+
+- 프로젝트 루트에 `Makefile`이 존재
+- Makefile에 `check:` 타겟이 정의되어 있음
+
+**건너뛰는 조건:**
+
+- `Makefile`이 없음
+- `check:` 타겟이 없음
+
+**실행 명령:** `make -j check` (병렬 빌드)
+
+---
+
+### lint-go.sh — Go 린트
+
+Go 프로젝트에서 `golangci-lint`를 실행합니다.
+
+**동작 조건:**
+
+- 프로젝트 루트에 `.golangci.yml`이 존재
+- `golangci-lint` 명령이 설치되어 있음
+
+**건너뛰는 조건:**
+
+- `.golangci.yml`이 없음
+- `golangci-lint`가 설치되지 않음 (경고 메시지 출력)
+- Makefile의 `check` 타겟에서 이미 `golangci-lint`를 실행하는 경우 (중복 방지)
+
+**참고:** `GOPACKAGESDRIVER` 환경변수를 해제하여 깨끗한 실행 환경을
+보장합니다.
+
+---
+
+### lint-python.sh — Python 린트
+
+Python 프로젝트에서 `ruff check`과 `ruff format --check`을 실행합니다.
+
+**동작 조건:**
+
+- `ruff.toml`, `.ruff.toml`, 또는 `pyproject.toml`에 `[tool.ruff]` 섹션이 존재
+- `ruff` 명령이 설치되어 있음
+
+**건너뛰는 조건:**
+
+- ruff 설정 파일이 없음
+- `ruff`가 설치되지 않음 (경고 메시지 출력)
+- Makefile의 `check` 타겟에서 이미 `ruff`를 실행하는 경우 (중복 방지)
+- Bazel 프로젝트에서 `@multitool//tools/ruff`로 ruff를 관리하는 경우
+
+---
+
+### lint-semgrep.sh — Semgrep 정적 분석
+
+Semgrep 설정이 있는 프로젝트에서 `semgrep scan`을 실행합니다.
+
+**기본 활성화.** 비활성화하려면:
+
+```bash
+git config hooks.semgrep false
+```
+
+**동작 조건:**
+
+- `.semgrep.yml`, `.semgrep.yaml`, 또는 `.semgrep/` 디렉토리가 존재
+- `semgrep` 명령이 설치되어 있음
+
+**건너뛰는 조건:**
+
+- `hooks.semgrep`가 `false`로 설정됨
+- Semgrep 설정 파일/디렉토리가 없음
+- `semgrep`가 설치되지 않음 (경고 메시지 출력)
+- Makefile의 `check` 타겟에서 이미 `semgrep`를 실행하는 경우 (중복 방지)
+- Bazel 프로젝트가 `BUILD`/`BUILD.bazel`/`*.bzl`/`MODULE.bazel`/`WORKSPACE`에서 이미 semgrep을 관리하는 경우 (예: `semgrep_test`, `@multitool//tools/semgrep`, 또는 `.semgrep.yml` 참조)
+
+---
+
+### test-bazel.sh — Bazel 테스트
+
+Bazel 프로젝트에서 변경에 영향받는 테스트를 실행합니다.
+
+**동작 조건:**
+
+- 프로젝트 루트에 `BUILD` 또는 `BUILD.bazel`이 존재
+- `bazel` 명령이 설치되어 있음
+
+**건너뛰는 조건:**
+
+- `BUILD`/`BUILD.bazel`이 없음
+- `bazel`이 설치되지 않음 (경고 메시지 출력)
+- Makefile의 `check` 타겟에서 이미 `bazel test`를 실행하는 경우 (중복 방지)
+
+**스마트 테스트 선택:**
+
+- `bazel-affected-tests` 바이너리가 있으면 변경에 영향받는 테스트만 선택적 실행
+- 없으면 `bazel test //...:all`로 전체 테스트 실행
+
+**포맷 테스트 특별 처리:**
+
+- `//tools/format:` 테스트가 실패하면 자동으로 `bazel run //:format`을
+  실행하여 코드를 포맷팅한 뒤 푸시를 중단
+- 개발자가 포맷팅된 코드를 확인하고 커밋한 후 다시 푸시 가능
+
+**플랫폼 제한:**
+
+- macOS(Darwin)에서는 포맷 테스트 외의 테스트를 건너뜀
 
 ---
 

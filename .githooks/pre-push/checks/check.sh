@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit: run checks via Makefile.
+# Pre-push: run checks via Makefile.
 # Fails if `make check` reports issues.
 #
 # Skips if no Makefile or no check target.
@@ -17,6 +17,6 @@ fi
 
 echo "Running make -j check..."
 if ! make -j check; then
-  echo >&2 "Check failed. Fix the reported issues, then commit again."
+  echo >&2 "Check failed. Fix the reported issues, then push again."
   exit 1
 fi

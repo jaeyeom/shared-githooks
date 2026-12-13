@@ -42,28 +42,31 @@ urls:
 
 ## 動作原理
 
-コミット時、hooksは以下のロジックに従って並列実行されます：
+高速なステージ済みファイルおよび軽量ガードは`git commit`時に、より時間のかかるリポジトリ全体のビルド・テスト・リンターは`git push`時に、それぞれ並列実行されます：
 
 ```
-commit → pre-commit hooks（並列）→
-  ├── check:ターゲットのあるMakefile？ → make -j check（すべてをカバー）
-  ├── Makefile checkのないGoプロジェクト？ → golangci-lint
-  ├── Makefile checkのないPythonプロジェクト？ → ruff check + format
+commit → pre-commit hooks（並列・高速）→
   ├── ステージされたシェルスクリプト？ → shellcheck
-  ├── Makefile checkのないBazelプロジェクト？ → 影響を受けるテスト
   ├── ステージされた.orgファイル？ → org-lint
-  ├── Semgrep設定あり？ → semgrep scan
   ├── gitleaksインストール済み？ → ステージされた変更のシークレット検査
   ├── 大容量ファイルのステージ？ → 拒否（設定可能な制限）
   ├── 空白エラー？ → git diff --check
   ├── 非ASCIIファイル名？ → 拒否（設定可能）
   ├── ローカルGit設定に認証情報/トークン？ → 拒否（設定可能）
+  ├── .envrcファイル / .envrc.secretsポリシー？ → シークレット拒否（設定可能）
   └── ワークフロー内の古いGitHub Actions？ → 拒否（設定可能）
 
 commit-msg hooks（並列）→
   ├── タイトル行 >72文字？ → 拒否
   ├── Co-Authored-By:行？ → 拒否
   └── AI生成マーカー？ → 拒否
+
+push → pre-push hooks（並列・リポジトリ全体）→
+  ├── check:ターゲットのあるMakefile？ → make -j check（すべてをカバー）
+  ├── Makefile checkのないGoプロジェクト？ → golangci-lint
+  ├── Makefile/BazelのruffがないPythonプロジェクト？ → ruff check + format
+  ├── Makefile checkのないBazelプロジェクト？ → 影響を受けるテスト
+  └── Makefile/BazelのsemgrepがないSemgrep設定？ → semgrep scan
 ```
 
 核心は **委任パターン** です：Makefileにリンターを実行する`check`ターゲットがあれば、ツール固有のhooks（`lint-go.sh`など）が重複作業を避けるために自動的にスキップします。Makefileが`golangci-lint`に言及していればGo hookが委任します。`bazel test`に言及していればBazel hookが委任します。
@@ -100,21 +103,26 @@ test:
 
 | Hook                        | 機能                                                                                                                                                                                           | スキップ条件                                                                                                                                            |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check.sh`                  | `make -j check`を実行（可能な場合）                                                                                                                                                            | `check:`ターゲットのあるMakefileなし                                                                                                                    |
 | `check-large-files.sh`      | サイズ閾値を超えるステージファイルを拒否（デフォルト1 MB）                                                                                                                                     | 常に実行；`git config hooks.maxfilesize <bytes>`で制限設定                                                                                              |
 | `check-whitespace.sh`       | `git diff-index --check`でtrailing whitespaceと混合改行を検出                                                                                                                                  | 言語フォーマッターが処理するファイル（_.go、_.py、_.proto、_.bzl、BUILD*）、または`.gitattributes`で`binary` / `-text` / `eol=crlf`と指定されたファイル |
 | `check-i18n-sync.sh`        | ドキュメントファイル変更時にすべての言語バリアントのステージが必要                                                                                                                             | オプトイン：`git config hooks.i18nsync true`で有効化                                                                                                    |
 | `check-non-ascii.sh`        | 移植性のため非ASCIIファイル名を拒否                                                                                                                                                            | `git config hooks.allownonascii true`                                                                                                                   |
-| `lint-go.sh`                | `golangci-lint run ./...`を実行                                                                                                                                                                | `.golangci.yml`なし、ツール未インストール、またはMakefile `check:`ターゲットが`golangci-lint`に言及                                                     |
-| `lint-python.sh`            | Pythonプロジェクトで`ruff check`と`ruff format --check`を実行                                                                                                                                  | ruff設定なし、ツール未インストール、Bazelが`@multitool`でruffを管理、またはMakefile `check:`ターゲットが`ruff`に言及                                    |
 | `lint-shell.sh`             | ステージされた`.sh`ファイルに`shellcheck`を実行                                                                                                                                                | ステージされた`.sh`ファイルなし、ツール未インストール、またはMakefile `check:`ターゲットが`shellcheck`に言及                                            |
 | `lint-org.sh`               | ステージされた`.org`ファイルに`org-lint`を実行                                                                                                                                                 | ステージされた`.org`ファイルなし、ツール未インストール                                                                                                  |
-| `lint-semgrep.sh`           | 静的解析のため`semgrep scan`を実行                                                                                                                                                             | `.semgrep.yml`、`.semgrep.yaml`、`.semgrep/`ディレクトリなし；ツール未インストール；またはMakefile `check:`ターゲットが`semgrep`に言及                  |
 | `lint-gitleaks.sh`          | `gitleaks git --pre-commit --staged`でステージされた変更のシークレットを検査；リポジトリの`.gitleaks.toml`と`.gitleaksignore`を適用                                                            | ツール未インストール、または`git config hooks.gitleaks false`                                                                                           |
-| `test-bazel.sh`             | `bazel-affected-tests`で影響を受けるBazelテストを実行、フォーマットテスト自動修正                                                                                                              | `BUILD`/`BUILD.bazel`ファイルなし、`bazel`未インストール、またはMakefile `check:`ターゲットが`bazel test`に言及                                         |
 | `check-workflow-actions.sh` | ステージされた`.github/workflows/*.yml`で既知のアクションのメジャーバージョンが最小値未満（`actions/checkout@v3`など）、または`golangci-lint-action`がgolangci-lint v1を指定している場合に拒否 | ステージされたワークフローファイルなし、または`git config hooks.checkactions false`                                                                     |
 | `check-git-config.sh`       | 設定値を出力せずにローカル（およびworktree）のGit設定からURL内の認証情報、認証ヘッダー、シークレット/トークンパターンを検査                                                                    | `git config hooks.checkgitconfig false`                                                                                                                 |
 | `check-envrc.sh`            | `.envrc`、`.envrc.local`、`.envrc.user`にリテラルのシークレットが含まれないこと（`$(...)`参照は許可）および`.envrc.secrets`がgitignoreされステージされないことを検査                           | `git config hooks.checkenvrc false`                                                                                                                     |
+
+### Pre-push Hooks（すべて並列実行）
+
+| Hook              | 機能                                                                              | スキップ条件                                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check.sh`        | `make -j check`を実行（可能な場合）                                               | `check:`ターゲットのあるMakefileなし                                                                                                                                                 |
+| `lint-go.sh`      | `golangci-lint run ./...`を実行                                                   | `.golangci.yml`なし、ツール未インストール、またはMakefile `check:`ターゲットが`golangci-lint`に言及                                                                                  |
+| `lint-python.sh`  | Pythonプロジェクトで`ruff check`と`ruff format --check`を実行                     | ruff設定なし、ツール未インストール、Bazelが`@multitool`でruffを管理、またはMakefile `check:`ターゲットが`ruff`に言及                                                                 |
+| `lint-semgrep.sh` | 静的解析のため`semgrep scan`を実行                                                | `.semgrep.yml`、`.semgrep.yaml`、`.semgrep/`ディレクトリなし；ツール未インストール；`git config hooks.semgrep false`；Bazelがsemgrepを管理；またはMakefile `check:`が`semgrep`に言及 |
+| `test-bazel.sh`   | `bazel-affected-tests`で影響を受けるBazelテストを実行、フォーマットテスト自動修正 | `BUILD`/`BUILD.bazel`ファイルなし、`bazel`未インストール、またはMakefile `check:`ターゲットが`bazel test`に言及                                                                      |
 
 ### Commit-msg Hooks（すべて並列実行）
 
@@ -181,6 +189,7 @@ link    .bazelrc.user
 | `git config hooks.checkgitconfig false`        | ローカルGit設定のシークレット検査を無効化（デフォルト有効）                  |
 | `git config hooks.checkenvrc false`            | `.envrc` / `.envrc.secrets`ポリシー検査を無効化（デフォルト有効）            |
 | `git config hooks.gitleaks false`              | gitleaksシークレット検査を無効化（デフォルト有効）                           |
+| `git config hooks.semgrep false`               | スタンドアロンsemgrep静的解析スキャンを無効化（デフォルト有効）              |
 | `git config hooks.worktreeseedmaxsize <bytes>` | worktreeシードのファイルごとのサイズ上限を設定（デフォルト：1048576 = 1 MB） |
 | Makefile `check:`ターゲット                    | 存在時にツール固有のhooksを代替                                              |
 | Makefileの`.NOTPARALLEL`                       | 並列`make -j`実行を無効化                                                    |
@@ -191,7 +200,7 @@ Githooks ignoreパターンで特定のhooksを無効化：
 
 ```bash
 # 特定のhookを無効化
-git hooks ignore add --pattern "ns:jaeyeom-shared-githooks/pre-commit/checks/test-bazel.sh"
+git hooks ignore add --pattern "ns:jaeyeom-shared-githooks/pre-push/checks/test-bazel.sh"
 
 # すべてのBazelテストを無効化
 git hooks ignore add --pattern "**/test-bazel.sh"
@@ -201,7 +210,7 @@ git hooks ignore add --pattern "**/test-bazel.sh"
 
 ```yaml
 patterns:
-  - "pre-commit/checks/test-bazel.sh"
+  - "pre-push/checks/test-bazel.sh"
 ```
 
 ## ドキュメント

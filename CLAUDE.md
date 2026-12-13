@@ -19,8 +19,8 @@ or Git config, and Githooks clones/updates it automatically.
   convention here.
 - Scripts at the top level of a hook-type directory run **sequentially** in
   lexical order. Scripts inside a **subdirectory** run in **parallel** as a
-  batch. Both `pre-commit/checks/` and `commit-msg/checks/` use this
-  pattern — all checks within each run concurrently.
+  batch. `pre-commit/checks/`, `pre-push/checks/`, and `commit-msg/checks/` all
+  use this pattern — all checks within each run concurrently.
 - To make all hooks in a folder parallel without a subdirectory, create a
   `.all-parallel` marker file.
 - Files starting with `.` are **invisible** to Githooks hook discovery.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit: run golangci-lint on Go projects.
+# Pre-push: run golangci-lint on Go projects.
 # Skips if no .golangci.yml or golangci-lint is not installed.
 # Skips if the Makefile check target already runs golangci-lint.
 
@@ -24,6 +24,6 @@ fi
 echo "Running Go lint..."
 unset GOPACKAGESDRIVER
 if ! golangci-lint run ./...; then
-  echo >&2 "Go lint failed. Commit aborted."
+  echo >&2 "Go lint failed. Push aborted."
   exit 1
 fi
