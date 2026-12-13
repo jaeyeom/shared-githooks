@@ -133,6 +133,86 @@ if echo "$out8" | grep -q "proxypass"; then
   fail "worktree config: leaked proxy password in output"
 fi
 
+# --- Case 9: Branch refs and mid-word / hyphen-prefixed values do not false-positive ---
+R9="$WORK/r9"
+init_repo "$R9"
+git -C "$R9" config branch.issue-64-cleanup-disk-scripts-config-linux.remote origin
+git -C "$R9" config branch.issue-64-cleanup-disk-scripts-config-linux.merge \
+  refs/heads/issue-64-cleanup-disk-scripts-config-linux
+git -C "$R9" config branch.feat/sk-token-regex-false-positive.remote origin
+git -C "$R9" config branch.feat/sk-token-regex-false-positive.merge \
+  refs/heads/feat/sk-token-regex-false-positive
+git -C "$R9" config remote.origin.fetch \
+  "+refs/heads/feat/sk-token-regex-false-positive:refs/remotes/origin/feat/sk-token-regex-false-positive"
+git -C "$R9" config custom.branch "issue-64-cleanup-disk-scripts-config-linux"
+git -C "$R9" config custom.slug "fix-sk-token-regex-false-positive"
+git -C "$R9" config custom.task "cleanup-task-scripts-config-linux"
+git -C "$R9" config custom.ghpword "prefix_""ghp_""ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+git -C "$R9" config custom.awsword "PREFIX""AKIA""IOSFODNN7EXAMPLE"
+git -C "$R9" config custom.glword "my-""glpat-""abcdefghijklmnopqrst"
+git -C "$R9" config custom.slackword "my-""xoxb-""1234567890-abcdef"
+if ! run_hook "$R9" 2>/dev/null; then
+  fail "branch refs and mid-word substrings: should not trigger false positive"
+fi
+
+# --- Case 10: Real token patterns and PEM private keys are still caught without leaking ---
+R10="$WORK/r10"
+init_repo "$R10"
+# Assemble synthetic tokens at runtime so secret scanners do not flag this test file.
+TOK_SK="sk""-proj-abcdefghijklmnopqrstuvwxyz123456"
+TOK_SK_EMBED="sk""-1234567890abcdefghijklmnop"
+TOK_GHP="ghp""_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+TOK_GHPAT="github_pat""_11ABCDEF0123456789_abcdef0123456789"
+TOK_AKIA="AKIA""IOSFODNN7EXAMPLE"
+TOK_ASIA="ASIA""IOSFODNN7EXAMPLE"
+TOK_GLPAT="glpat""-abcdefghijklmnopqrst"
+TOK_XOXB="xoxb""-1234567890-abcdef"
+TOK_PEM="-----BEGIN ""RSA PRIVATE KEY-----"
+TOK_PEM_MULTI=$'header\n'"-----BEGIN ""PRIVATE KEY-----"
+
+git -C "$R10" config custom.openai "$TOK_SK"
+git -C "$R10" config custom.openaiembedded "Bearer $TOK_SK_EMBED"
+git -C "$R10" config custom.ghp "$TOK_GHP"
+git -C "$R10" config custom.ghpat "token=$TOK_GHPAT"
+git -C "$R10" config custom.aws "$TOK_AKIA"
+git -C "$R10" config custom.awssts "\"$TOK_ASIA\""
+git -C "$R10" config custom.gitlab "$TOK_GLPAT"
+git -C "$R10" config custom.slack "$TOK_XOXB"
+git -C "$R10" config custom.pem "$TOK_PEM"
+git -C "$R10" config custom.pemmultiline "$TOK_PEM_MULTI"
+
+out10=""
+if out10=$(run_hook "$R10" 2>&1); then
+  fail "token matrix: should have failed"
+fi
+for expected_key in \
+  custom.openai \
+  custom.openaiembedded \
+  custom.ghp \
+  custom.ghpat \
+  custom.aws \
+  custom.awssts \
+  custom.gitlab \
+  custom.slack \
+  custom.pem \
+  custom.pemmultiline; do
+  echo "$out10" | grep -q "$expected_key" || fail "token matrix: missing $expected_key in output"
+done
+for secret_val in \
+  "$TOK_SK" \
+  "$TOK_SK_EMBED" \
+  "$TOK_GHP" \
+  "$TOK_GHPAT" \
+  "$TOK_AKIA" \
+  "$TOK_ASIA" \
+  "$TOK_GLPAT" \
+  "$TOK_XOXB" \
+  "$TOK_PEM"; do
+  if echo "$out10" | grep -qF -- "$secret_val"; then
+    fail "token matrix: leaked secret value in output"
+  fi
+done
+
 if [ "$FAILED" -ne 0 ]; then
   echo >&2 "check-git-config test failed."
   exit 1

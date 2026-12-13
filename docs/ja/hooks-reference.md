@@ -272,7 +272,9 @@ git config hooks.checkgitconfig false
   （`Authorization:`および`Proxy-Authorization:`、大文字・小文字を区別しない）
 - ローカル設定値内の**一般的なシークレット/トークンパターン**（`gh[pousr]_`、
   `github_pat_`、`AKIA`/`ASIA`、`glpat-`、`xox[baprs]-`、`sk-...`、PEM
-  秘密鍵ヘッダー）
+  秘密鍵ヘッダー。ブランチ名での誤検出を防ぐため、トークン接頭辞は
+  非単語/非ハイフン境界に固定され、`branch.*.merge`、`remote.*.fetch`、
+  `remote.*.push`などのGit ref/refspecキーは除外されます）
 
 **安全な出力：** 設定値は出力されず、報告される設定キーのサブセクションに
 含まれる`https?://[^/@]+@`ユーザー情報もマスクされます（`https://***@`）。

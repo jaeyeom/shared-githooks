@@ -268,7 +268,9 @@ git config hooks.checkgitconfig false
   case-insensitive) in `http.extraheader` and `http.*.extraheader`
 - **Common secret/token patterns** across local config values (`gh[pousr]_`,
   `github_pat_`, `AKIA`/`ASIA`, `glpat-`, `xox[baprs]-`, `sk-...`, and PEM
-  private key headers)
+  private key headers; token prefixes are anchored on non-word/non-hyphen
+  boundaries and Git ref/refspec keys `branch.*.merge`, `remote.*.fetch`, and
+  `remote.*.push` are skipped to avoid false positives on branch names)
 
 **Safe output:** Config values are never printed, and any `https?://[^/@]+@`
 userinfo inside reported config key subsections is redacted (`https://***@`).

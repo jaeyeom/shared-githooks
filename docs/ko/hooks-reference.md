@@ -266,7 +266,9 @@ git config hooks.checkgitconfig false
   (`Authorization:` 및 `Proxy-Authorization:`, 대소문자 구분 없음)
 - 로컬 설정 값의 **일반적인 시크릿/토큰 패턴** (`gh[pousr]_`,
   `github_pat_`, `AKIA`/`ASIA`, `glpat-`, `xox[baprs]-`, `sk-...`, PEM
-  개인 키 헤더)
+  개인 키 헤더; 브랜치 이름 오탐을 방지하기 위해 토큰 접두사는
+  비단어/비하이픈 경계에 고정되며 `branch.*.merge`, `remote.*.fetch`,
+  `remote.*.push` 같은 Git ref/refspec 키는 건너뜁니다)
 
 **안전한 출력:** 설정 값은 절대 출력되지 않으며, 보고되는 설정 키의
 하위 섹션에 포함된 `https?://[^/@]+@` 사용자 정보도 마스킹됩니다

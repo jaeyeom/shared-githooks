@@ -41,7 +41,7 @@ report_finding() {
 
 cred_url_re='[Hh][Tt][Tt][Pp][Ss]?://[^/@]+@'
 auth_header_re='(^|[[:space:]])([Pp][Rr][Oo][Xx][Yy]-)?[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:'
-secret_re='(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|(AKIA|ASIA)[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)'
+secret_re='(^|[^A-Za-z0-9_-])(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|(AKIA|ASIA)[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,})|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'
 
 scan_scope() {
   local scope="$1"
@@ -78,10 +78,15 @@ scan_scope() {
       fi
     fi
 
-    # 3. Common secret/token patterns in any config value
-    if [ -n "$val" ] && [[ "$val" =~ $secret_re ]]; then
-      report_finding "$scope" "$key" "potential secret or token pattern in config value"
-    fi
+    # 3. Common secret/token patterns in config values (skip non-secret Git ref/refspec keys)
+    case "$key" in
+      branch.*.merge | remote.*.fetch | remote.*.push) ;;
+      *)
+        if [ -n "$val" ] && [[ "$val" =~ $secret_re ]]; then
+          report_finding "$scope" "$key" "potential secret or token pattern in config value"
+        fi
+        ;;
+    esac
   done < <(git config "$flag" --list -z 2>/dev/null || true)
 }
 
